@@ -1,0 +1,1609 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="SPRNTT Notes — standalone HTML5 notitie-app met boomstructuur, IndexedDB, labels, bijlagen en zoeken">
+<meta name="theme-color" content="#1b1d23">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="4projects Notes">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>4projects Notes</title>
+<style>
+  :root {
+    --bg: #1b1d23;
+    --bg2: #22252d;
+    --bg3: #2a2e38;
+    --border: #353a46;
+    --text: #d7dae0;
+    --text-dim: #8b91a0;
+    --accent: #4f8ef7;
+    --accent2: #6aa5ff;
+    --danger: #e06c75;
+    --ok: #7bc275;
+  }
+  [data-theme="light"] {
+    --bg: #f4f5f7;
+    --bg2: #ffffff;
+    --bg3: #eaecef;
+    --border: #d7dbe2;
+    --text: #2b2f36;
+    --text-dim: #707a8a;
+    --accent: #2f6fd8;
+    --accent2: #2059b8;
+    --danger: #c9403f;
+    --ok: #3d8b37;
+  }
+  [data-theme="light"] .node-row.selected { background: rgba(47,111,216,.13); }
+  [data-theme="light"] .node-row.drop-target { background: rgba(47,111,216,.2); }
+  [data-theme="light"] .note-lbl { background: rgba(47,111,216,.09); }
+  [data-theme="light"] #editor blockquote { background: rgba(47,111,216,.05); }
+  [data-theme="light"] mark { background: #ffd54d; color: #333; }
+  [data-theme="light"] #ctxMenu, [data-theme="light"] #toast { box-shadow: 0 8px 24px rgba(0,0,0,.16); }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font-family: "Segoe UI", system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 14px;
+    overflow: hidden;
+  }
+  #app { display: flex; height: 100vh; }
+
+  /* ---------- SIDEBAR ---------- */
+  #sidebar {
+    width: 300px;
+    min-width: 300px;
+    background: var(--bg2);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+  }
+  .side-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+  }
+  .side-head .logo { font-weight: 700; color: var(--accent2); letter-spacing: .5px; flex: 1; }
+  .icon-btn {
+    background: var(--bg3);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 6px;
+    padding: 4px 8px;
+    cursor: pointer;
+    font-size: 13px;
+    line-height: 1;
+  }
+  .icon-btn:hover { background: var(--accent); color: #fff; border-color: var(--accent); }
+  #searchWrap { padding: 8px 10px 4px; }
+  #searchInput {
+    width: 100%;
+    padding: 7px 10px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--bg3);
+    color: var(--text);
+    outline: none;
+  }
+  #searchInput:focus { border-color: var(--accent); }
+  #labelBar {
+    display: flex; flex-wrap: wrap; gap: 4px;
+    padding: 4px 10px 6px;
+    border-bottom: 1px solid var(--border);
+    max-height: 74px; overflow-y: auto;
+  }
+  #labelBar:empty { display: none; }
+  .lbl-chip {
+    font-size: 11px;
+    background: var(--bg3);
+    border: 1px solid var(--border);
+    color: var(--text-dim);
+    border-radius: 10px;
+    padding: 2px 8px;
+    cursor: pointer;
+    user-select: none;
+  }
+  .lbl-chip:hover { color: var(--text); }
+  .lbl-chip.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+  #treeScroll { flex: 1; overflow-y: auto; padding: 6px 4px 20px; }
+  #tree ul { list-style: none; margin: 0; padding-left: 16px; }
+  #tree > ul { padding-left: 4px; }
+  .node-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 6px;
+    border-radius: 5px;
+    cursor: pointer;
+    white-space: nowrap;
+    border: 1px solid transparent;
+  }
+  .node-row:hover { background: var(--bg3); }
+  .node-row.selected { background: rgba(79,142,247,.22); border-color: var(--accent); }
+  .node-row.drop-target { background: rgba(79,142,247,.35); }
+  .node-row.drop-before { border-top: 2px solid var(--accent); }
+  .toggle {
+    width: 16px; flex: 0 0 16px;
+    color: var(--text-dim);
+    text-align: center;
+    font-size: 10px;
+    user-select: none;
+  }
+  .node-title { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+  .node-title.untitled { color: var(--text-dim); font-style: italic; }
+  .node-badge { font-size: 10px; color: var(--text-dim); }
+  .node-row .add-child {
+    visibility: hidden;
+    font-size: 12px; color: var(--text-dim);
+    padding: 0 4px; border-radius: 4px;
+  }
+  .node-row:hover .add-child { visibility: visible; }
+  .node-row .add-child:hover { color: #fff; background: var(--accent); }
+  #searchResults { padding: 4px 6px; }
+  .sr-item { padding: 6px 8px; border-radius: 5px; cursor: pointer; }
+  .sr-item:hover { background: var(--bg3); }
+  .sr-title { font-weight: 600; }
+  .sr-path { font-size: 11px; color: var(--text-dim); }
+  .sr-snip { font-size: 11px; color: var(--text-dim); margin-top: 2px; }
+  mark { background: #b58900; color: #111; border-radius: 2px; padding: 0 1px; }
+  .side-foot {
+    border-top: 1px solid var(--border);
+    padding: 8px;
+    display: flex; flex-wrap: wrap; gap: 6px;
+  }
+  .side-foot .icon-btn { font-size: 11px; }
+
+  /* ---------- MAIN ---------- */
+  #main { flex: 1; display: flex; flex-direction: column; min-width: 0; background: var(--bg); }
+  #toolbar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 2px;
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg2);
+  }
+  .tb-btn {
+    min-width: 28px;
+    padding: 4px 7px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text);
+    border-radius: 5px;
+    cursor: pointer;
+    font-size: 13px;
+  }
+  .tb-btn:hover { background: var(--bg3); border-color: var(--border); }
+  .tb-btn:active { background: var(--accent); color: #fff; }
+  .tb-sep { width: 1px; height: 20px; background: var(--border); margin: 0 5px; }
+  select.tb-sel {
+    background: var(--bg3); color: var(--text);
+    border: 1px solid var(--border); border-radius: 5px;
+    padding: 4px; font-size: 12px;
+  }
+  #noteHeader { padding: 12px 26px 4px; }
+  #noteTitle {
+    width: 100%;
+    font-size: 22px;
+    font-weight: 700;
+    background: transparent;
+    border: none;
+    border-bottom: 1px solid transparent;
+    color: var(--text);
+    outline: none;
+    padding: 2px 0;
+  }
+  #noteTitle:focus { border-bottom-color: var(--border); }
+  #noteLabels { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; align-items: center; }
+  .note-lbl {
+    display: inline-flex; align-items: center; gap: 4px;
+    background: rgba(79,142,247,.18);
+    border: 1px solid var(--accent);
+    color: var(--accent2);
+    font-size: 11px;
+    padding: 2px 8px;
+    border-radius: 10px;
+  }
+  .note-lbl .x { cursor: pointer; color: var(--text-dim); }
+  .note-lbl .x:hover { color: var(--danger); }
+  #labelInput {
+    background: transparent;
+    border: 1px dashed var(--border);
+    color: var(--text-dim);
+    border-radius: 10px;
+    font-size: 11px;
+    padding: 2px 8px;
+    width: 90px;
+    outline: none;
+  }
+  #labelInput:focus { border-color: var(--accent); color: var(--text); }
+  #editor {
+    flex: 1;
+    overflow-y: auto;
+    padding: 14px 30px 60px;
+    outline: none;
+    font-size: 15px;
+    line-height: 1.65;
+  }
+  #editor:empty::before {
+    content: "Begin met typen…";
+    color: var(--text-dim);
+    pointer-events: none;
+  }
+  #editor h1 { font-size: 1.8em; border-bottom: 1px solid var(--border); padding-bottom: 4px; }
+  #editor h2 { font-size: 1.5em; }
+  #editor h3 { font-size: 1.25em; }
+  #editor a { color: var(--accent2); }
+  #editor code {
+    background: var(--bg3);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 1px 5px;
+    font-family: Consolas, monospace;
+    font-size: .9em;
+  }
+  #editor pre {
+    background: var(--bg3);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px 14px;
+    overflow-x: auto;
+    font-family: Consolas, monospace;
+    font-size: .9em;
+  }
+  #editor pre code { background: none; border: none; padding: 0; }
+  #editor blockquote {
+    margin: 8px 0;
+    padding: 4px 14px;
+    border-left: 3px solid var(--accent);
+    background: rgba(79,142,247,.08);
+    color: var(--text-dim);
+  }
+  #editor table { border-collapse: collapse; }
+  #editor td, #editor th { border: 1px solid var(--border); padding: 4px 10px; min-width: 60px; }
+  #statusbar {
+    display: flex; gap: 16px; align-items: center;
+    padding: 5px 14px;
+    border-top: 1px solid var(--border);
+    background: var(--bg2);
+    font-size: 11px;
+    color: var(--text-dim);
+  }
+  #statusbar .crumb { cursor: pointer; }
+  #statusbar .crumb:hover { color: var(--accent2); }
+  #saveState { margin-left: auto; }
+  #saveState.dirty { color: #d8a657; }
+  #saveState.saved { color: var(--ok); }
+  #emptyState {
+    flex: 1; display: none;
+    align-items: center; justify-content: center;
+    flex-direction: column; gap: 8px;
+    color: var(--text-dim);
+  }
+  #emptyState h2 { color: var(--text); margin: 0; }
+
+  /* ---------- BIJLAGEN & PRULLENBAK ---------- */
+  #attachBar { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+  #attachBar:empty { display: none; }
+  .att-chip {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 11px;
+    background: var(--bg3);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 2px 8px;
+    cursor: pointer;
+    max-width: 280px;
+  }
+  .att-chip:hover { border-color: var(--accent); }
+  .att-chip .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .att-chip .sz { color: var(--text-dim); }
+  .att-chip .x { color: var(--text-dim); }
+  .att-chip .x:hover { color: var(--danger); }
+  .icon-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .trash-head {
+    padding: 6px 10px;
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 12px; color: var(--text-dim);
+  }
+  .trash-item {
+    display: flex; align-items: center; gap: 4px;
+    padding: 5px 8px; border-radius: 5px;
+  }
+  .trash-item:hover { background: var(--bg3); }
+  .trash-item .ti-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .trash-item .ti-path { font-size: 10px; color: var(--text-dim); display: block; }
+  .trash-item .ti-btn {
+    background: none; border: none; color: var(--text-dim);
+    cursor: pointer; font-size: 13px; padding: 2px 5px; border-radius: 4px;
+  }
+  .trash-item .ti-btn:hover { color: var(--text); background: var(--bg2); }
+  .trash-item .ti-btn.del:hover { color: #fff; background: var(--danger); }
+  .trash-empty { padding: 14px; color: var(--text-dim); font-size: 12px; text-align: center; }
+
+  /* ---------- CONTEXT MENU ---------- */
+  #ctxMenu {
+    position: fixed;
+    display: none;
+    min-width: 200px;
+    background: var(--bg3);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgba(0,0,0,.5);
+    z-index: 1000;
+    padding: 4px;
+    font-size: 13px;
+  }
+  .ctx-item {
+    padding: 7px 12px;
+    border-radius: 5px;
+    cursor: pointer;
+    display: flex; justify-content: space-between; gap: 12px;
+  }
+  .ctx-item:hover { background: var(--accent); color: #fff; }
+  .ctx-item.disabled { color: var(--text-dim); cursor: default; }
+  .ctx-item.disabled:hover { background: none; color: var(--text-dim); }
+  .ctx-item.danger { color: var(--danger); }
+  .ctx-item.danger:hover { background: var(--danger); color: #fff; }
+  .ctx-sep { height: 1px; background: var(--border); margin: 4px 8px; }
+  .ctx-key { color: var(--text-dim); font-size: 11px; }
+  .ctx-item:hover .ctx-key { color: #ddd; }
+
+  /* ---------- TOAST ---------- */
+  #toast {
+    position: fixed;
+    bottom: 40px; right: 24px;
+    background: var(--bg3);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 10px 18px;
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgba(0,0,0,.5);
+    opacity: 0;
+    transform: translateY(10px);
+    transition: all .25s;
+    pointer-events: none;
+    z-index: 2000;
+    max-width: 340px;
+  }
+  #toast.show { opacity: 1; transform: translateY(0); }
+  #toast.err { border-color: var(--danger); }
+</style>
+</head>
+<body>
+<div id="app">
+  <aside id="sidebar">
+    <div class="side-head">
+      <span class="logo">4projects Notes</span>
+      <button class="icon-btn" id="btnNewRoot" title="Nieuwe notitie (niveau 1)">＋</button>
+      <button class="icon-btn" id="btnExpandAll" title="Alles uit/inklappen">⇅</button>
+      <button class="icon-btn" id="btnTheme" title="Thema wisselen">🌙</button>
+    </div>
+    <div id="searchWrap">
+      <input id="searchInput" type="search" placeholder="Zoeken in notities…  (Ctrl+F)">
+    </div>
+    <div id="labelBar"></div>
+    <div id="treeScroll">
+      <nav id="tree"></nav>
+      <div id="searchResults" style="display:none"></div>
+      <div id="trashView" style="display:none"></div>
+    </div>
+    <div class="side-foot">
+      <button class="icon-btn" id="btnExportJson">⤓ JSON</button>
+      <button class="icon-btn" id="btnImportJson">⤒ JSON</button>
+      <button class="icon-btn" id="btnExportMd">⤓ MD (alles)</button>
+      <button class="icon-btn" id="btnImportMd">⤒ MD</button>
+      <button class="icon-btn" id="btnTrash">🗑 prullenbak <span id="trashCount"></span></button>
+    </div>
+  </aside>
+
+  <main id="main">
+    <div id="toolbar">
+      <select class="tb-sel" id="blockSel" title="Stijl">
+        <option value="p">Tekst</option>
+        <option value="h1">Kop 1</option>
+        <option value="h2">Kop 2</option>
+        <option value="h3">Kop 3</option>
+        <option value="h4">Kop 4</option>
+        <option value="blockquote">Citaat</option>
+        <option value="pre">Codeblok</option>
+      </select>
+      <span class="tb-sep"></span>
+      <button class="tb-btn" data-cmd="bold" title="Vet (Ctrl+B)"><b>B</b></button>
+      <button class="tb-btn" data-cmd="italic" title="Cursief (Ctrl+I)"><i>I</i></button>
+      <button class="tb-btn" data-cmd="underline" title="Onderstrepen (Ctrl+U)"><u>U</u></button>
+      <button class="tb-btn" data-cmd="strikeThrough" title="Doorstrepen"><s>S</s></button>
+      <button class="tb-btn" id="btnInlineCode" title="Inline code">‹›</button>
+      <button class="tb-btn" data-cmd="hilite" title="Markeren" style="background:linear-gradient(transparent 60%, #b58900 60%)">A</button>
+      <span class="tb-sep"></span>
+      <button class="tb-btn" data-cmd="insertUnorderedList" title="Opsomming">•≡</button>
+      <button class="tb-btn" data-cmd="insertOrderedList" title="Genummerde lijst">1.≡</button>
+      <button class="tb-btn" data-cmd="outdent" title="Inspringen verkleinen">⇤</button>
+      <button class="tb-btn" data-cmd="indent" title="Inspringen vergroten">⇥</button>
+      <span class="tb-sep"></span>
+      <button class="tb-btn" id="btnLink" title="Link invoegen (Ctrl+K)">🔗</button>
+      <button class="tb-btn" data-cmd="unlink" title="Link verwijderen">⛓✕</button>
+      <button class="tb-btn" id="btnTable" title="Tabel invoegen">⊞</button>
+      <button class="tb-btn" data-cmd="insertHorizontalRule" title="Scheidingslijn">―</button>
+      <span class="tb-sep"></span>
+      <button class="tb-btn" data-cmd="removeFormat" title="Opmaak wissen">⌫A</button>
+      <button class="tb-btn" data-cmd="undo" title="Ongedaan maken (Ctrl+Z)">↶</button>
+      <button class="tb-btn" data-cmd="redo" title="Opnieuw (Ctrl+Y)">↷</button>
+    </div>
+
+    <div id="editorWrap" style="display:flex;flex-direction:column;flex:1;min-height:0">
+      <div id="noteHeader">
+        <input id="noteTitle" placeholder="Titel…" autocomplete="off">
+        <div id="noteLabels">
+          <input id="labelInput" placeholder="+ label" title="Label toevoegen (Enter)">
+          <button class="icon-btn" id="btnAttach" title="Bijlage toevoegen" style="font-size:11px;padding:2px 8px">📎 bijlage</button>
+        </div>
+        <div id="attachBar"></div>
+      </div>
+      <div id="editor" contenteditable="true" spellcheck="false"></div>
+    </div>
+
+    <div id="emptyState">
+      <h2>4projects Notes</h2>
+      <p>Selecteer of maak een notitie in de zijbalk.</p>
+      <p style="font-size:12px">Boom max. 5 niveaus diep · alles wordt lokaal opgeslagen in IndexedDB</p>
+    </div>
+
+    <div id="statusbar">
+      <span id="crumbs"></span>
+      <span id="wordCount"></span>
+      <span id="noteInfo"></span>
+      <span id="saveState"></span>
+    </div>
+  </main>
+</div>
+
+<div id="ctxMenu"></div>
+<div id="toast"></div>
+<input type="file" id="fileJson" accept=".json,application/json" hidden>
+<input type="file" id="fileMd" accept=".md,.markdown,.txt,text/markdown" hidden>
+<input type="file" id="fileAttach" multiple hidden>
+
+<script>
+"use strict";
+
+/* ================================================================
+   4projects Notes — standalone HTML5 notitie-app (Trilium-achtig)
+   - IndexedDB opslag, boomstructuur max. 5 niveaus
+   - Rich text editor (contenteditable), labels, zoeken
+   - Export/import: JSON (volledig) en Markdown (per notitie/alles)
+   ================================================================ */
+
+const MAX_DEPTH = 5;
+const SAVE_DELAY = 600;
+
+/* ---------- state ---------- */
+let db = null;
+const notes = new Map();          // id -> note
+const attachments = new Map();    // id -> {id, noteId, name, type, size, data(Blob), createdAt}
+let currentId = null;
+let saveTimer = null;
+let dirty = false;
+let activeLabel = null;           // label filter
+let searchQuery = "";
+let trashMode = false;            // prullenbak-weergave actief
+const expanded = new Set(JSON.parse(localStorage.getItem("4projects.expanded") || "[]"));
+
+/* ---------- dom ---------- */
+const $ = id => document.getElementById(id);
+const treeEl = $("tree"), treeScroll = $("treeScroll"), searchRes = $("searchResults");
+const editor = $("editor"), noteTitle = $("noteTitle"), noteLabels = $("noteLabels");
+const labelInput = $("labelInput"), labelBar = $("labelBar"), searchInput = $("searchInput");
+const ctxMenu = $("ctxMenu"), toast = $("toast"), saveStateEl = $("saveState");
+const crumbsEl = $("crumbs"), wordCountEl = $("wordCount"), noteInfoEl = $("noteInfo");
+const emptyState = $("emptyState"), editorWrap = $("editorWrap");
+
+/* ================= IndexedDB ================= */
+function openDB() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open("4projects-notes", 2);
+    req.onupgradeneeded = e => {
+      const d = e.target.result;
+      if (!d.objectStoreNames.contains("notes")) {
+        const store = d.createObjectStore("notes", { keyPath: "id" });
+        store.createIndex("parentId", "parentId", { unique: false });
+        store.createIndex("updatedAt", "updatedAt", { unique: false });
+      }
+      if (!d.objectStoreNames.contains("attachments")) {
+        const a = d.createObjectStore("attachments", { keyPath: "id" });
+        a.createIndex("noteId", "noteId", { unique: false });
+      }
+    };
+    req.onsuccess = e => {
+      db = e.target.result;
+      // bij upgrade in een ander tabblad: verbinding vrijgeven
+      db.onversionchange = () => { db.close(); db = null; };
+      resolve();
+    };
+    req.onerror = e => reject(e.target.error);
+    req.onblocked = () => reject(new Error("Database-upgrade geblokkeerd — sluit andere tabbladen met 4projects Notes en herlaad."));
+  });
+}
+function store(mode) { return db.transaction("notes", mode).objectStore("notes"); }
+function storeA(mode) { return db.transaction("attachments", mode).objectStore("attachments"); }
+const reqp = req => new Promise((res, rej) => { req.onsuccess = () => res(req.result); req.onerror = e => rej(e.target.error); });
+const dbPut    = n  => reqp(store("readwrite").put(n));
+const dbDel    = id => reqp(store("readwrite").delete(id));
+const dbAll    = () => reqp(store("readonly").getAll());
+const dbClear  = () => reqp(store("readwrite").clear());
+const dbPutA   = a  => reqp(storeA("readwrite").put(a));
+const dbDelA   = id => reqp(storeA("readwrite").delete(id));
+const dbAllA   = () => reqp(storeA("readonly").getAll());
+const dbClearA = () => reqp(storeA("readwrite").clear());
+
+/* ================= helpers ================= */
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+function stripHtml(html) {
+  const d = document.createElement("div");
+  d.innerHTML = html;
+  return d.textContent || "";
+}
+function showToast(msg, isErr) {
+  toast.textContent = msg;
+  toast.className = "show" + (isErr ? " err" : "");
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => toast.className = "", 2600);
+}
+function downloadBlob(content, filename, type) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([content], { type }));
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+const fmtSize = b => b > 1048576 ? (b / 1048576).toFixed(1) + " MB" : b > 1024 ? Math.round(b / 1024) + " KB" : b + " B";
+const blobToB64 = blob => new Promise((res, rej) => {
+  const r = new FileReader();
+  r.onload = () => res(r.result.split(",")[1] || "");
+  r.onerror = rej;
+  r.readAsDataURL(blob);
+});
+function b64ToBlob(b64, type) {
+  const bin = atob(b64 || "");
+  const arr = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+  return new Blob([arr], { type: type || "application/octet-stream" });
+}
+
+/* ---------- tree data helpers ---------- */
+function childrenOf(pid) {
+  const out = [];
+  for (const n of notes.values()) if ((n.parentId || null) === (pid || null)) out.push(n);
+  out.sort((a, b) => (a.order - b.order) || (a.createdAt - b.createdAt));
+  return out;
+}
+function depthOf(id) {
+  let d = 1, p = notes.get(id);
+  while (p && p.parentId) { d++; p = notes.get(p.parentId); }
+  return d;
+}
+function subtreeHeight(id) {
+  const kids = childrenOf(id);
+  return kids.length ? 1 + Math.max(...kids.map(k => subtreeHeight(k.id))) : 1;
+}
+function isDescendant(ancestorId, id) {
+  let p = notes.get(id);
+  while (p && p.parentId) {
+    if (p.parentId === ancestorId) return true;
+    p = notes.get(p.parentId);
+  }
+  return false;
+}
+function canMoveUnder(noteId, parentId) {
+  if (noteId === parentId) return false;
+  if (parentId && isDescendant(noteId, parentId)) return false;
+  const pd = parentId ? depthOf(parentId) : 0;
+  return pd + subtreeHeight(noteId) <= MAX_DEPTH;
+}
+function pathOf(id) {
+  const parts = [];
+  let p = notes.get(id);
+  while (p) { parts.unshift(p); p = p.parentId ? notes.get(p.parentId) : null; }
+  return parts;
+}
+function hasMatchingDescendant(id, pred) {
+  for (const k of childrenOf(id)) {
+    if (pred(k) || hasMatchingDescendant(k.id, pred)) return true;
+  }
+  return false;
+}
+
+/* ================= persistence ================= */
+async function saveCurrent() {
+  if (!currentId || !dirty) return;
+  const n = notes.get(currentId);
+  if (!n) return;
+  n.title = noteTitle.value.trim();
+  n.content = editor.innerHTML;
+  n.updatedAt = Date.now();
+  await dbPut(n);
+  dirty = false;
+  setSaveState("saved");
+  renderTree(); // title may have changed
+}
+function scheduleSave() {
+  dirty = true;
+  setSaveState("dirty");
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveCurrent, SAVE_DELAY);
+}
+function setSaveState(s) {
+  saveStateEl.className = s;
+  saveStateEl.textContent = s === "saved" ? "✓ opgeslagen" : s === "dirty" ? "opslaan…" : "";
+}
+
+/* ================= tree UI ================= */
+function matchesFilter(n) {
+  if (activeLabel && !(n.labels || []).includes(activeLabel)) return false;
+  return true;
+}
+function isInTrash(id) {
+  let p = notes.get(id);
+  while (p) {
+    if (p.trashed) return true;
+    p = p.parentId ? notes.get(p.parentId) : null;
+  }
+  return false;
+}
+function nodeVisible(n) {
+  if (n.trashed) return false;
+  if (!activeLabel) return true;
+  return matchesFilter(n) || hasMatchingDescendant(n.id, matchesFilter);
+}
+
+function renderTree() {
+  if (trashMode) { renderTrash(); return; }
+  $("trashView").style.display = "none";
+  if (searchQuery) { renderSearchResults(); return; }
+  searchRes.style.display = "none";
+  treeEl.style.display = "";
+  treeEl.innerHTML = "";
+  treeEl.appendChild(renderLevel(null));
+}
+
+function trashedRoots() {
+  return [...notes.values()].filter(n => n.trashed).sort((a, b) => (b.trashedAt || 0) - (a.trashedAt || 0));
+}
+function renderTrashCount() {
+  const c = trashedRoots().length;
+  $("trashCount").textContent = c ? `(${c})` : "";
+}
+function renderTrash() {
+  treeEl.style.display = "none";
+  searchRes.style.display = "none";
+  const tv = $("trashView");
+  tv.style.display = "";
+  tv.innerHTML = "";
+  const list = trashedRoots();
+  const head = document.createElement("div");
+  head.className = "trash-head";
+  const lbl = document.createElement("span");
+  lbl.textContent = `Prullenbak (${list.length})`;
+  head.appendChild(lbl);
+  if (list.length) {
+    const b = document.createElement("button");
+    b.className = "icon-btn";
+    b.style.fontSize = "11px";
+    b.textContent = "Alles leegmaken";
+    b.addEventListener("click", emptyTrash);
+    head.appendChild(b);
+  }
+  tv.appendChild(head);
+  if (!list.length) {
+    const e = document.createElement("div");
+    e.className = "trash-empty";
+    e.textContent = "Prullenbak is leeg.";
+    tv.appendChild(e);
+    return;
+  }
+  for (const n of list) {
+    const d = document.createElement("div");
+    d.className = "trash-item";
+    const kids = countDesc(n.id);
+    const src = n.parentId && notes.get(n.parentId)
+      ? pathOf(n.parentId).map(p => p.title || "(z.t.)").join(" / ")
+      : "";
+    d.innerHTML = `<span class="ti-title">${esc(n.title || "(zonder titel)")}
+        <span class="ti-path">${kids ? kids + " subnotitie(s) · " : ""}${esc(src)}${n.trashedAt ? " · " + new Date(n.trashedAt).toLocaleDateString("nl-NL") : ""}</span></span>
+      <button class="ti-btn" title="Herstellen">↩</button>
+      <button class="ti-btn del" title="Definitief verwijderen">✕</button>`;
+    const [btnR, btnD] = d.querySelectorAll(".ti-btn");
+    btnR.addEventListener("click", () => restoreNote(n.id));
+    btnD.addEventListener("click", () => hardDelete(n.id));
+    tv.appendChild(d);
+  }
+}
+
+function renderLevel(pid) {
+  const ul = document.createElement("ul");
+  for (const n of childrenOf(pid)) {
+    if (!nodeVisible(n)) continue;
+    const kids = childrenOf(n.id).filter(nodeVisible);
+    const li = document.createElement("li");
+    li.dataset.id = n.id;
+
+    const row = document.createElement("div");
+    row.className = "node-row" + (n.id === currentId ? " selected" : "");
+    row.draggable = true;
+
+    const tg = document.createElement("span");
+    tg.className = "toggle";
+    tg.textContent = kids.length ? (expanded.has(n.id) ? "▾" : "▸") : "";
+    tg.title = kids.length ? "In-/uitklappen" : "";
+    tg.addEventListener("click", e => {
+      e.stopPropagation();
+      if (!kids.length) return;
+      expanded.has(n.id) ? expanded.delete(n.id) : expanded.add(n.id);
+      persistExpanded();
+      renderTree();
+    });
+
+    const t = document.createElement("span");
+    t.className = "node-title" + (n.title ? "" : " untitled");
+    t.textContent = n.title || "(zonder titel)";
+    if ((n.labels || []).length) t.textContent += "  🏷" + n.labels.length;
+
+    const badge = document.createElement("span");
+    badge.className = "node-badge";
+    if (depthOf(n.id) === MAX_DEPTH) badge.textContent = "";
+
+    const add = document.createElement("span");
+    add.className = "add-child";
+    add.textContent = "+";
+    add.title = depthOf(n.id) >= MAX_DEPTH ? "Max. diepte (5) bereikt" : "Subnotitie toevoegen";
+    add.addEventListener("click", e => {
+      e.stopPropagation();
+      createNote(n.id);
+    });
+
+    row.append(tg, t, badge, add);
+
+    /* drag & drop */
+    row.addEventListener("dragstart", e => {
+      e.dataTransfer.setData("text/plain", n.id);
+      e.dataTransfer.effectAllowed = "move";
+    });
+    row.addEventListener("dragover", e => {
+      e.preventDefault();
+      const dragId = e.dataTransfer.getData("text/plain") || window._dragId;
+      const r = row.getBoundingClientRect();
+      const before = e.clientY < r.top + r.height / 2;
+      row.classList.toggle("drop-before", before);
+      row.classList.toggle("drop-target", !before);
+      row._dropBefore = before;
+    });
+    row.addEventListener("dragleave", () => row.classList.remove("drop-target", "drop-before"));
+    row.addEventListener("drop", async e => {
+      e.preventDefault();
+      e.stopPropagation();
+      row.classList.remove("drop-target", "drop-before");
+      const dragId = e.dataTransfer.getData("text/plain");
+      if (!dragId || dragId === n.id) return;
+      if (row._dropBefore) await moveBefore(dragId, n.id);
+      else await moveUnder(dragId, n.id);
+    });
+    row.addEventListener("dragstart", () => { window._dragId = n.id; });
+
+    row.addEventListener("click", () => selectNote(n.id));
+    row.addEventListener("contextmenu", e => {
+      e.preventDefault();
+      openCtxMenu(e.clientX, e.clientY, n.id);
+    });
+
+    li.appendChild(row);
+    if (kids.length && (expanded.has(n.id) || activeLabel)) {
+      const sub = renderLevel(n.id);
+      li.appendChild(sub);
+    }
+    ul.appendChild(li);
+  }
+  return ul;
+}
+
+function persistExpanded() {
+  localStorage.setItem("4projects.expanded", JSON.stringify([...expanded]));
+}
+
+/* ================= note ops ================= */
+async function createNote(parentId) {
+  if (parentId && depthOf(parentId) >= MAX_DEPTH) {
+    showToast("Maximale diepte van 5 niveaus bereikt", true);
+    return;
+  }
+  const sibs = childrenOf(parentId);
+  const n = {
+    id: uid(),
+    parentId: parentId || null,
+    title: "",
+    content: "",
+    labels: [],
+    order: sibs.length ? Math.max(...sibs.map(s => s.order || 0)) + 1 : 1,
+    createdAt: Date.now(),
+    updatedAt: Date.now()
+  };
+  notes.set(n.id, n);
+  await dbPut(n);
+  if (parentId) { expanded.add(parentId); persistExpanded(); }
+  renderTree();
+  selectNote(n.id);
+  noteTitle.focus();
+}
+
+async function selectNote(id) {
+  await saveCurrent();
+  currentId = id;
+  dirty = false;
+  localStorage.setItem("4projects.last", id);
+  const n = notes.get(id);
+  emptyState.style.display = "none";
+  editorWrap.style.display = "flex";
+  noteTitle.value = n.title || "";
+  editor.innerHTML = n.content || "";
+  renderNoteLabels(n);
+  renderAttachBar(n.id);
+  renderStatus(n);
+  // toon pad in boom (klap voorouders uit)
+  let p = n.parentId;
+  while (p) { expanded.add(p); p = notes.get(p)?.parentId; }
+  persistExpanded();
+  renderTree();
+  setSaveState("");
+}
+
+async function trashNote(id) {
+  const n = notes.get(id);
+  if (!n) return;
+  n.trashed = true;
+  n.trashedAt = Date.now();
+  await dbPut(n);
+  if (currentId && isInTrash(currentId)) {
+    currentId = null;
+    const first = childrenOf(null).find(x => !x.trashed);
+    first ? selectNote(first.id) : showEmpty();
+  }
+  renderTrashCount(); renderLabelBar(); renderTree();
+  showToast("Naar prullenbak verplaatst — herstellen kan via 🗑");
+}
+
+async function restoreNote(id) {
+  const n = notes.get(id);
+  if (!n) return;
+  n.trashed = false;
+  n.trashedAt = null;
+  if (n.parentId && (!notes.has(n.parentId) || isInTrash(n.parentId))) n.parentId = null;
+  await dbPut(n);
+  renderTrashCount(); renderLabelBar(); renderTree();
+  showToast("Notitie hersteld");
+}
+
+async function deleteSubtreeDeep(rootId) {
+  const ids = [rootId];
+  const collect = pid => childrenOf(pid).forEach(k => { ids.push(k.id); collect(k.id); });
+  collect(rootId);
+  for (const i of ids) {
+    for (const a of [...attachments.values()].filter(a => a.noteId === i)) {
+      attachments.delete(a.id);
+      await dbDelA(a.id);
+    }
+    notes.delete(i);
+    await dbDel(i);
+    expanded.delete(i);
+  }
+  persistExpanded();
+}
+
+async function hardDelete(id) {
+  const n = notes.get(id);
+  if (!n) return;
+  const cnt = 1 + countDesc(id);
+  if (!confirm(`"${n.title || "(zonder titel)"}" definitief verwijderen` + (cnt > 1 ? ` (+${cnt - 1} subnotitie(s))` : "") + `?\nDit kan niet ongedaan worden.`)) return;
+  await deleteSubtreeDeep(id);
+  if (currentId && !notes.has(currentId)) {
+    currentId = null;
+    const first = childrenOf(null).find(x => !x.trashed);
+    first ? selectNote(first.id) : showEmpty();
+  }
+  renderTrashCount(); renderLabelBar(); renderTree();
+  showToast("Definitief verwijderd");
+}
+
+async function emptyTrash() {
+  const list = trashedRoots();
+  if (!list.length) return;
+  const total = list.reduce((s, n) => s + 1 + countDesc(n.id), 0);
+  if (!confirm(`Prullenbak leegmaken?\n${list.length} notitie(s) met in totaal ${total} item(s) worden definitief verwijderd.`)) return;
+  for (const n of list) await deleteSubtreeDeep(n.id);
+  if (currentId && !notes.has(currentId)) {
+    currentId = null;
+    const first = childrenOf(null).find(x => !x.trashed);
+    first ? selectNote(first.id) : showEmpty();
+  }
+  renderTrashCount(); renderLabelBar(); renderTree();
+  showToast("Prullenbak geleegd");
+}
+function countDesc(id) {
+  let c = 0;
+  for (const k of childrenOf(id)) c += 1 + countDesc(k.id);
+  return c;
+}
+
+async function moveUnder(dragId, parentId) {
+  if (!canMoveUnder(dragId, parentId)) {
+    showToast("Kan niet verplaatsen: max. 5 niveaus of eigen subboom", true);
+    return;
+  }
+  const n = notes.get(dragId);
+  const sibs = childrenOf(parentId);
+  n.parentId = parentId || null;
+  n.order = sibs.length ? Math.max(...sibs.map(s => s.order || 0)) + 1 : 1;
+  n.updatedAt = Date.now();
+  await dbPut(n);
+  if (parentId) { expanded.add(parentId); persistExpanded(); }
+  renderTree();
+}
+
+async function moveBefore(dragId, targetId) {
+  const drag = notes.get(dragId), target = notes.get(targetId);
+  if (!drag || !target || drag.id === target.id) return;
+  if (drag.parentId !== target.parentId) {
+    if (!canMoveUnder(dragId, target.parentId)) {
+      showToast("Kan niet verplaatsen: max. 5 niveaus of eigen subboom", true);
+      return;
+    }
+  }
+  const sibs = childrenOf(target.parentId);
+  const idx = sibs.findIndex(s => s.id === targetId);
+  drag.parentId = target.parentId || null;
+  // herschik orders: plaats drag vóór target
+  const reordered = sibs.filter(s => s.id !== dragId);
+  reordered.splice(idx, 0, drag);
+  for (let i = 0; i < reordered.length; i++) {
+    reordered[i].order = i + 1;
+    await dbPut(reordered[i]);
+  }
+  renderTree();
+}
+
+async function siblingMove(id, dir) { // dir -1 up, +1 down
+  const n = notes.get(id);
+  const sibs = childrenOf(n.parentId);
+  const i = sibs.findIndex(s => s.id === id);
+  const j = i + dir;
+  if (j < 0 || j >= sibs.length) return;
+  [sibs[i].order, sibs[j].order] = [sibs[j].order, sibs[i].order];
+  await dbPut(sibs[i]); await dbPut(sibs[j]);
+  renderTree();
+}
+
+function showEmpty() {
+  editorWrap.style.display = "none";
+  emptyState.style.display = "flex";
+  crumbsEl.textContent = ""; wordCountEl.textContent = ""; noteInfoEl.textContent = "";
+  setSaveState("");
+}
+
+/* ================= context menu ================= */
+function openCtxMenu(x, y, id) {
+  const n = notes.get(id);
+  if (!n) return;
+  const sibs = childrenOf(n.parentId);
+  const i = sibs.findIndex(s => s.id === id);
+  const items = [
+    { label: "Nieuwe subnotitie", key: depthOf(id) >= MAX_DEPTH ? "max diepte" : "", fn: () => createNote(id), dis: depthOf(id) >= MAX_DEPTH },
+    { label: "Nieuwe notitie (zelfde niveau)", fn: () => createNote(n.parentId) },
+    { sep: true },
+    { label: "Omhoog", fn: () => siblingMove(id, -1), dis: i <= 0 },
+    { label: "Omlaag", fn: () => siblingMove(id, 1), dis: i >= sibs.length - 1 },
+    { label: "Naar hoofdniveau", fn: () => moveUnder(id, null), dis: !n.parentId },
+    { sep: true },
+    { label: "Hernoemen", fn: async () => { await selectNote(id); noteTitle.focus(); noteTitle.select(); } },
+    { label: "Dupliceren", fn: () => duplicateNote(id) },
+    { label: "Exporteren als .md", fn: () => exportNoteMd(id) },
+    { sep: true },
+    { label: "Naar prullenbak", fn: () => trashNote(id), danger: true }
+  ];
+  ctxMenu.innerHTML = "";
+  for (const it of items) {
+    if (it.sep) { const s = document.createElement("div"); s.className = "ctx-sep"; ctxMenu.appendChild(s); continue; }
+    const d = document.createElement("div");
+    d.className = "ctx-item" + (it.dis ? " disabled" : "") + (it.danger ? " danger" : "");
+    d.innerHTML = `<span>${esc(it.label)}</span>` + (it.key ? `<span class="ctx-key">${esc(it.key)}</span>` : "");
+    if (!it.dis) d.addEventListener("click", () => { closeCtxMenu(); it.fn(); });
+    ctxMenu.appendChild(d);
+  }
+  ctxMenu.style.display = "block";
+  const w = ctxMenu.offsetWidth, h = ctxMenu.offsetHeight;
+  ctxMenu.style.left = Math.min(x, innerWidth - w - 8) + "px";
+  ctxMenu.style.top = Math.min(y, innerHeight - h - 8) + "px";
+}
+function closeCtxMenu() { ctxMenu.style.display = "none"; }
+document.addEventListener("click", e => { if (!ctxMenu.contains(e.target)) closeCtxMenu(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeCtxMenu(); });
+
+async function duplicateNote(id) {
+  const src = notes.get(id);
+  const copy = async (srcId, parentId) => {
+    const s = notes.get(srcId);
+    const sibs = childrenOf(parentId);
+    const c = {
+      ...s, id: uid(), parentId: parentId || null,
+      title: s.title + " (kopie)", labels: [...(s.labels || [])],
+      order: sibs.length ? Math.max(...sibs.map(x => x.order || 0)) + 1 : 1,
+      createdAt: Date.now(), updatedAt: Date.now()
+    };
+    notes.set(c.id, c);
+    await dbPut(c);
+    for (const k of childrenOf(srcId)) await copy(k.id, c.id);
+    return c;
+  };
+  if (!canMoveUnder(id, src.parentId)) { showToast("Dupliceren overschrijdt max. diepte", true); return; }
+  const c = await copy(id, src.parentId);
+  renderTree();
+  selectNote(c.id);
+  showToast("Notitie gedupliceerd");
+}
+
+/* ================= labels ================= */
+function renderNoteLabels(n) {
+  noteLabels.querySelectorAll(".note-lbl").forEach(e => e.remove());
+  (n.labels || []).forEach(l => {
+    const c = document.createElement("span");
+    c.className = "note-lbl";
+    c.innerHTML = `${esc(l)} <span class="x" title="Verwijder label">✕</span>`;
+    c.querySelector(".x").addEventListener("click", async () => {
+      n.labels = n.labels.filter(x => x !== l);
+      n.updatedAt = Date.now();
+      await dbPut(n);
+      renderNoteLabels(n); renderLabelBar(); renderTree();
+    });
+    noteLabels.insertBefore(c, labelInput);
+  });
+}
+labelInput.addEventListener("keydown", async e => {
+  if (e.key !== "Enter" || !currentId) return;
+  const v = labelInput.value.trim().toLowerCase();
+  labelInput.value = "";
+  if (!v) return;
+  const n = notes.get(currentId);
+  n.labels = n.labels || [];
+  if (!n.labels.includes(v)) {
+    n.labels.push(v);
+    n.updatedAt = Date.now();
+    await dbPut(n);
+  }
+  renderNoteLabels(n); renderLabelBar(); renderTree();
+});
+
+function renderLabelBar() {
+  const all = new Set();
+  for (const n of notes.values()) {
+    if (isInTrash(n.id)) continue;
+    (n.labels || []).forEach(l => all.add(l));
+  }
+  labelBar.innerHTML = "";
+  [...all].sort().forEach(l => {
+    const c = document.createElement("span");
+    c.className = "lbl-chip" + (l === activeLabel ? " active" : "");
+    c.textContent = l;
+    c.title = "Filter op label";
+    c.addEventListener("click", () => {
+      activeLabel = activeLabel === l ? null : l;
+      renderLabelBar(); renderTree();
+    });
+    labelBar.appendChild(c);
+  });
+}
+
+/* ================= bijlagen ================= */
+const attachBar = $("attachBar");
+function renderAttachBar(noteId) {
+  attachBar.innerHTML = "";
+  const list = [...attachments.values()].filter(a => a.noteId === noteId).sort((a, b) => a.createdAt - b.createdAt);
+  for (const a of list) {
+    const c = document.createElement("span");
+    c.className = "att-chip";
+    c.innerHTML = `📎 <span class="nm">${esc(a.name)}</span> <span class="sz">${fmtSize(a.size)}</span> <span class="x" title="Bijlage verwijderen">✕</span>`;
+    c.title = "Openen / downloaden";
+    c.addEventListener("click", e => {
+      if (e.target.classList.contains("x")) return;
+      const url = URL.createObjectURL(a.data);
+      const w = window.open(url, "_blank");
+      if (!w) { // popup geblokkeerd → download
+        const l = document.createElement("a");
+        l.href = url; l.download = a.name; l.click();
+      }
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    });
+    c.querySelector(".x").addEventListener("click", async () => {
+      if (!confirm(`Bijlage "${a.name}" verwijderen?`)) return;
+      attachments.delete(a.id);
+      await dbDelA(a.id);
+      renderAttachBar(noteId);
+    });
+    attachBar.appendChild(c);
+  }
+}
+$("btnAttach").addEventListener("click", () => { if (currentId) $("fileAttach").click(); });
+$("fileAttach").addEventListener("change", async e => {
+  const files = [...e.target.files];
+  e.target.value = "";
+  if (!files.length || !currentId) return;
+  for (const f of files) {
+    const a = {
+      id: uid(), noteId: currentId,
+      name: f.name, type: f.type || "application/octet-stream",
+      size: f.size, data: f, createdAt: Date.now()
+    };
+    attachments.set(a.id, a);
+    await dbPutA(a);
+  }
+  renderAttachBar(currentId);
+  showToast(files.length + " bijlage(n) toegevoegd");
+});
+
+/* ================= prullenbak toggle ================= */
+$("btnTrash").addEventListener("click", () => {
+  trashMode = !trashMode;
+  $("btnTrash").classList.toggle("active", trashMode);
+  renderTree();
+});
+
+/* ================= thema ================= */
+$("btnTheme").addEventListener("click", () => {
+  const cur = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+  document.documentElement.dataset.theme = cur;
+  localStorage.setItem("4projects.theme", cur);
+  $("btnTheme").textContent = cur === "light" ? "☀️" : "🌙";
+});
+
+/* ================= search ================= */
+searchInput.addEventListener("input", () => {
+  searchQuery = searchInput.value.trim().toLowerCase();
+  if (searchQuery && trashMode) { trashMode = false; $("btnTrash").classList.remove("active"); }
+  renderTree();
+});
+function renderSearchResults() {
+  treeEl.style.display = "none";
+  searchRes.style.display = "";
+  searchRes.innerHTML = "";
+  const res = [];
+  for (const n of notes.values()) {
+    if (isInTrash(n.id)) continue;
+    const t = (n.title || "").toLowerCase();
+    const c = stripHtml(n.content || "").toLowerCase();
+    if (t.includes(searchQuery) || c.includes(searchQuery)) res.push(n);
+  }
+  res.sort((a, b) => b.updatedAt - a.updatedAt);
+  if (!res.length) {
+    searchRes.innerHTML = `<div class="sr-item"><span class="sr-path">Geen resultaten voor "${esc(searchQuery)}"</span></div>`;
+    return;
+  }
+  for (const n of res.slice(0, 60)) {
+    const item = document.createElement("div");
+    item.className = "sr-item";
+    const path = pathOf(n.id).map(p => p.title || "(z.t.)").join(" / ");
+    const text = stripHtml(n.content || "");
+    const idx = (n.title || "").toLowerCase().includes(searchQuery)
+      ? -1
+      : text.toLowerCase().indexOf(searchQuery);
+    const snip = idx >= 0
+      ? esc(text.slice(Math.max(0, idx - 40), idx + 60)).replace(new RegExp("(" + searchQuery.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ")", "ig"), "<mark>$1</mark>")
+      : "";
+    item.innerHTML = `<div class="sr-title">${esc(n.title || "(zonder titel)")}</div>
+      <div class="sr-path">${esc(path)}</div>
+      ${snip ? `<div class="sr-snip">…${snip}…</div>` : ""}`;
+    item.addEventListener("click", () => {
+      searchInput.value = ""; searchQuery = "";
+      renderTree();
+      selectNote(n.id);
+    });
+    searchRes.appendChild(item);
+  }
+}
+
+/* ================= editor ================= */
+document.querySelectorAll(".tb-btn[data-cmd]").forEach(b => {
+  b.addEventListener("mousedown", e => e.preventDefault());
+  b.addEventListener("click", () => {
+    const cmd = b.dataset.cmd;
+    if (cmd === "hilite") document.execCommand("hiliteColor", false, "#b58900");
+    else document.execCommand(cmd, false, null);
+    editor.focus();
+    scheduleSave();
+  });
+});
+$("blockSel").addEventListener("change", e => {
+  document.execCommand("formatBlock", false, e.target.value);
+  editor.focus(); scheduleSave();
+});
+$("btnLink").addEventListener("mousedown", e => e.preventDefault());
+$("btnLink").addEventListener("click", () => {
+  const url = prompt("Link URL:", "https://");
+  if (url && url !== "https://") document.execCommand("createLink", false, url);
+  editor.focus(); scheduleSave();
+});
+$("btnTable").addEventListener("mousedown", e => e.preventDefault());
+$("btnTable").addEventListener("click", () => {
+  const t = "<table><tbody><tr><th>Kop 1</th><th>Kop 2</th></tr><tr><td>&nbsp;</td><td>&nbsp;</td></tr><tr><td>&nbsp;</td><td>&nbsp;</td></tr></tbody></table><p><br></p>";
+  document.execCommand("insertHTML", false, t);
+  editor.focus(); scheduleSave();
+});
+$("btnInlineCode").addEventListener("mousedown", e => e.preventDefault());
+$("btnInlineCode").addEventListener("click", () => {
+  const sel = getSelection();
+  if (!sel.rangeCount || sel.isCollapsed) return;
+  document.execCommand("insertHTML", false, `<code>${esc(sel.toString())}</code>`);
+  editor.focus(); scheduleSave();
+});
+
+editor.addEventListener("input", () => { scheduleSave(); updateWordCount(); });
+editor.addEventListener("keydown", e => {
+  // Tab = inspringen
+  if (e.key === "Tab") {
+    e.preventDefault();
+    document.execCommand(e.shiftKey ? "outdent" : "indent");
+  }
+});
+noteTitle.addEventListener("input", scheduleSave);
+noteTitle.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); editor.focus(); } });
+
+function updateWordCount() {
+  const w = stripHtml(editor.innerHTML).trim().split(/\s+/).filter(Boolean).length;
+  wordCountEl.textContent = w + " woorden";
+}
+function renderStatus(n) {
+  const parts = pathOf(n.id);
+  crumbsEl.innerHTML = parts.map((p, i) =>
+    `<span class="crumb" data-id="${p.id}">${esc(p.title || "(z.t.)")}</span>`).join(" / ");
+  crumbsEl.querySelectorAll(".crumb").forEach(c =>
+    c.addEventListener("click", () => selectNote(c.dataset.id)));
+  noteInfoEl.textContent = `niveau ${depthOf(n.id)}/${MAX_DEPTH} · ${new Date(n.updatedAt).toLocaleString("nl-NL")}`;
+  updateWordCount();
+}
+
+/* ================= export / import ================= */
+$("btnExportJson").addEventListener("click", async () => {
+  await saveCurrent();
+  const atts = [];
+  for (const a of attachments.values()) {
+    atts.push({ id: a.id, noteId: a.noteId, name: a.name, type: a.type, size: a.size, createdAt: a.createdAt, data: await blobToB64(a.data) });
+  }
+  const data = { app: "4projects-notes", version: 2, exportedAt: new Date().toISOString(), notes: [...notes.values()], attachments: atts };
+  downloadBlob(JSON.stringify(data, null, 2), "4projects-notes-" + new Date().toISOString().slice(0, 10) + ".json", "application/json");
+  showToast(`JSON geëxporteerd (${notes.size} notities, ${atts.length} bijlagen)`);
+});
+
+$("btnImportJson").addEventListener("click", () => $("fileJson").click());
+$("fileJson").addEventListener("change", async e => {
+  const f = e.target.files[0]; e.target.value = "";
+  if (!f) return;
+  try {
+    const data = JSON.parse(await f.text());
+    const arr = data.notes || (Array.isArray(data) ? data : null);
+    if (!arr || !arr.length) throw new Error("Geen notities gevonden");
+    const attArr = Array.isArray(data.attachments) ? data.attachments : [];
+    const merge = confirm(`JSON met ${arr.length} notitie(s) en ${attArr.length} bijlage(n) gevonden.\n\nOK = samenvoegen met huidige notities\nAnnuleren = alles vervangen`);
+    if (!merge) {
+      await dbClear(); notes.clear(); expanded.clear();
+      await dbClearA(); attachments.clear();
+    }
+    // pass 1: ids bepalen (bij merge: conflicts krijgen nieuwe id)
+    const idMap = new Map();
+    for (const raw of arr) {
+      const oldId = String(raw.id || uid());
+      idMap.set(oldId, merge && notes.has(oldId) ? uid() : oldId);
+    }
+    // pass 2: notes aanmaken met geremapte parentIds
+    for (const raw of arr) {
+      const n = {
+        id: idMap.get(String(raw.id || uid())),
+        parentId: raw.parentId ? (idMap.get(String(raw.parentId)) ?? String(raw.parentId)) : null,
+        title: String(raw.title || ""),
+        content: String(raw.content || ""),
+        labels: Array.isArray(raw.labels) ? raw.labels.map(String) : [],
+        order: typeof raw.order === "number" ? raw.order : Date.now(),
+        trashed: !!raw.trashed,
+        trashedAt: raw.trashedAt || null,
+        createdAt: raw.createdAt || Date.now(),
+        updatedAt: raw.updatedAt || Date.now()
+      };
+      notes.set(n.id, n);
+      await dbPut(n);
+    }
+    // pass 3: bijlagen (noteId via idMap remappen)
+    for (const raw of attArr) {
+      const noteId = idMap.get(String(raw.noteId)) ?? (notes.has(String(raw.noteId)) ? String(raw.noteId) : null);
+      if (!noteId) continue;
+      const a = {
+        id: uid(), noteId,
+        name: String(raw.name || "bijlage"),
+        type: raw.type || "application/octet-stream",
+        size: raw.size || 0,
+        data: b64ToBlob(raw.data || "", raw.type),
+        createdAt: raw.createdAt || Date.now()
+      };
+      attachments.set(a.id, a);
+      await dbPutA(a);
+    }
+    persistExpanded();
+    renderLabelBar(); renderTree();
+    const first = childrenOf(null)[0];
+    first ? selectNote(first.id) : showEmpty();
+    showToast(`Geïmporteerd: ${arr.length} notitie(s)`);
+  } catch (err) {
+    showToast("Import mislukt: " + err.message, true);
+  }
+});
+
+$("btnExportMd").addEventListener("click", async () => {
+  await saveCurrent();
+  const parts = ["# 4projects Notes export", "", `_${new Date().toLocaleString("nl-NL")} — ${notes.size} notitie(s)_`, ""];
+  const walk = pid => {
+    for (const n of childrenOf(pid)) {
+      if (n.trashed) continue;
+      const lvl = Math.min(depthOf(n.id), 6);
+      parts.push("#".repeat(lvl) + " " + (n.title || "Zonder titel"));
+      if ((n.labels || []).length) parts.push("", "_labels: " + n.labels.join(", ") + "_");
+      const atts = [...attachments.values()].filter(a => a.noteId === n.id);
+      if (atts.length) parts.push("", "_bijlagen: " + atts.map(a => a.name).join(", ") + "_");
+      const md = htmlToMd(n.content || "");
+      if (md) parts.push("", md);
+      parts.push("");
+      walk(n.id);
+    }
+  };
+  walk(null);
+  downloadBlob(parts.join("\n"), "4projects-notes-" + new Date().toISOString().slice(0, 10) + ".md", "text/markdown");
+  showToast("Markdown geëxporteerd (alle notities)");
+});
+
+function exportNoteMd(id) {
+  const n = notes.get(id);
+  let md = "# " + (n.title || "Zonder titel") + "\n";
+  if ((n.labels || []).length) md += "\n_labels: " + n.labels.join(", ") + "_\n";
+  md += "\n" + htmlToMd(n.content || "") + "\n";
+  const name = (n.title || "notitie").replace(/[\\/:*?"<>|]/g, "-").slice(0, 60);
+  downloadBlob(md, name + ".md", "text/markdown");
+  showToast("Notitie geëxporteerd als .md");
+}
+
+$("btnImportMd").addEventListener("click", () => $("fileMd").click());
+$("fileMd").addEventListener("change", async e => {
+  const f = e.target.files[0]; e.target.value = "";
+  if (!f) return;
+  try {
+    const md = await f.text();
+    // eerste kop als titel, anders bestandsnaam
+    const m = md.match(/^#{1,6}\s+(.+)$/m);
+    const title = m ? m[1].trim() : f.name.replace(/\.(md|markdown|txt)$/i, "");
+    const sibs = childrenOf(currentId);
+    const n = {
+      id: uid(),
+      parentId: currentId || null,
+      title, content: mdToHtml(md), labels: [],
+      order: sibs.length ? Math.max(...sibs.map(s => s.order || 0)) + 1 : 1,
+      createdAt: Date.now(), updatedAt: Date.now()
+    };
+    if (currentId && depthOf(currentId) >= MAX_DEPTH) n.parentId = notes.get(currentId).parentId;
+    notes.set(n.id, n);
+    await dbPut(n);
+    if (n.parentId) { expanded.add(n.parentId); persistExpanded(); }
+    renderTree(); selectNote(n.id);
+    showToast("Markdown geïmporteerd");
+  } catch (err) {
+    showToast("MD-import mislukt: " + err.message, true);
+  }
+});
+
+/* ---------- HTML → Markdown ---------- */
+function htmlToMd(html) {
+  const d = document.createElement("div");
+  d.innerHTML = html;
+  return walkMd(d, 0).replace(/\n{3,}/g, "\n\n").replace(/^[ \t]+|[ \t]+$/g, "");
+}
+function walkMd(node, depth) {
+  let out = "";
+  for (const ch of node.childNodes) {
+    if (ch.nodeType === 3) out += ch.textContent;
+    else if (ch.nodeType === 1) out += elToMd(ch, depth);
+  }
+  return out;
+}
+function elToMd(el, depth) {
+  const tag = el.tagName.toLowerCase();
+  const inner = () => walkMd(el, depth);
+  switch (tag) {
+    case "h1": case "h2": case "h3": case "h4": case "h5": case "h6":
+      return "\n\n" + "#".repeat(+tag[1]) + " " + inner().trim() + "\n\n";
+    case "p": case "div": return "\n\n" + inner() + "\n\n";
+    case "br": return "  \n";
+    case "strong": case "b": return "**" + inner() + "**";
+    case "em": case "i": return "*" + inner() + "*";
+    case "s": case "del": case "strike": return "~~" + inner() + "~~";
+    case "u": return inner();
+    case "code": return "`" + el.textContent + "`";
+    case "pre": {
+      const t = el.textContent.replace(/^<br>|\n$/g, "");
+      return "\n\n```\n" + t + "\n```\n\n";
+    }
+    case "a": return `[${inner().trim() || el.href}](${el.getAttribute("href") || ""})`;
+    case "img": return `![${el.alt || "afbeelding"}](${el.getAttribute("src") || ""})`;
+    case "hr": return "\n\n---\n\n";
+    case "blockquote":
+      return "\n\n" + inner().trim().split("\n").map(l => "> " + l).join("\n") + "\n\n";
+    case "ul":
+      return "\n" + [...el.children].filter(c => c.tagName === "LI")
+        .map(li => "  ".repeat(depth) + "- " + walkMd(li, depth + 1).trim()).join("\n") + "\n";
+    case "ol": {
+      let i = 0;
+      return "\n" + [...el.children].filter(c => c.tagName === "LI")
+        .map(li => "  ".repeat(depth) + (++i) + ". " + walkMd(li, depth + 1).trim()).join("\n") + "\n";
+    }
+    case "table": {
+      const rows = [...el.querySelectorAll("tr")].map(tr =>
+        "| " + [...tr.children].map(td => walkMd(td, 0).replace(/\n/g, " ").trim()).join(" | ") + " |");
+      if (rows.length > 0) {
+        const cols = rows[0].split("|").length - 2;
+        rows.splice(1, 0, "| " + Array(cols).fill("---").join(" | ") + " |");
+      }
+      return "\n\n" + rows.join("\n") + "\n\n";
+    }
+    default: return inner();
+  }
+}
+
+/* ---------- Markdown → HTML ---------- */
+function inlineMd(t) {
+  t = esc(t);
+  t = t.replace(/`([^`]+)`/g, "<code>$1</code>");
+  t = t.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, '<img src="$2" alt="$1">');
+  t = t.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+  t = t.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  t = t.replace(/__([^_]+)__/g, "<strong>$1</strong>");
+  t = t.replace(/\*([^*]+)\*/g, "<em>$1</em>");
+  t = t.replace(/\b_([^_]+)_\b/g, "<em>$1</em>");
+  t = t.replace(/~~([^~]+)~~/g, "<del>$1</del>");
+  return t;
+}
+function mdToHtml(md) {
+  const lines = md.split(/\r?\n/);
+  let html = "", inCode = false, codeBuf = [], inQuote = false, listStack = []; // 'ul'|'ol'
+  const closeLists = toDepth => {
+    while (listStack.length > (toDepth || 0)) html += listStack.pop() === "ul" ? "</ul>" : "</ol>";
+  };
+  const closeQuote = () => { if (inQuote) { html += "</blockquote>"; inQuote = false; } };
+  for (let line of lines) {
+    if (/^```/.test(line.trim())) {
+      if (inCode) { html += "<pre><code>" + esc(codeBuf.join("\n")) + "</code></pre>"; codeBuf = []; inCode = false; }
+      else { closeLists(0); closeQuote(); inCode = true; }
+      continue;
+    }
+    if (inCode) { codeBuf.push(line); continue; }
+
+    const mList = line.match(/^(\s*)([-*+]|\d+\.)\s+(.*)$/);
+    const mHead = line.match(/^(#{1,6})\s+(.*)$/);
+    if (mHead) {
+      closeLists(0); closeQuote();
+      html += `<h${mHead[1].length}>${inlineMd(mHead[2].trim())}</h${mHead[1].length}>`;
+    } else if (/^\s*(---|\*\*\*|___)\s*$/.test(line)) {
+      closeLists(0); closeQuote(); html += "<hr>";
+    } else if (/^>\s?/.test(line)) {
+      closeLists(0);
+      if (!inQuote) { html += "<blockquote>"; inQuote = true; }
+      html += inlineMd(line.replace(/^>\s?/, "")) + "<br>";
+    } else if (mList) {
+      closeQuote();
+      const indent = Math.floor(mList[1].replace(/\t/g, "  ").length / 2);
+      const type = /^\d/.test(mList[2]) ? "ol" : "ul";
+      while (listStack.length > indent + 1) html += listStack.pop() === "ul" ? "</ul>" : "</ol>";
+      if (listStack.length === indent + 1 && listStack[indent] !== type)
+        html += (listStack.pop() === "ul" ? "</ul>" : "</ol>");
+      while (listStack.length < indent + 1) { html += type === "ul" ? "<ul>" : "<ol>"; listStack.push(type); }
+      if (listStack.length === indent && listStack[indent] !== type) { html += type === "ul" ? "<ul>" : "<ol>"; listStack.push(type); }
+      html += "<li>" + inlineMd(mList[3].trim()) + "</li>";
+    } else if (!line.trim()) {
+      closeLists(0); closeQuote();
+    } else {
+      closeLists(0); closeQuote();
+      // markdown tabel?
+      if (/^\|.*\|$/.test(line.trim())) { html += "<p>" + inlineMd(line.trim()) + "</p>"; }
+      else html += "<p>" + inlineMd(line.trim()) + "</p>";
+    }
+  }
+  if (inCode) html += "<pre><code>" + esc(codeBuf.join("\n")) + "</code></pre>";
+  closeLists(0); closeQuote();
+  return html;
+}
+
+/* ================= keyboard ================= */
+document.addEventListener("keydown", e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+    e.preventDefault(); saveCurrent();
+  } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f" && !e.shiftKey) {
+    e.preventDefault(); searchInput.focus(); searchInput.select();
+  } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && document.activeElement === editor) {
+    e.preventDefault(); $("btnLink").click();
+  } else if (e.altKey && e.key.toLowerCase() === "n") {
+    e.preventDefault(); createNote(currentId || null);
+  }
+});
+window.addEventListener("beforeunload", () => { if (dirty) saveCurrent(); });
+
+/* ================= toolbar state + expand ================= */
+$("btnNewRoot").addEventListener("click", () => createNote(null));
+let allExpanded = false;
+$("btnExpandAll").addEventListener("click", () => {
+  allExpanded = !allExpanded;
+  expanded.clear();
+  if (allExpanded) for (const n of notes.values()) if (childrenOf(n.id).length) expanded.add(n.id);
+  persistExpanded(); renderTree();
+});
+
+// drop op lege boomruimte = naar hoofdniveau
+treeScroll.addEventListener("dragover", e => { if (e.target === treeScroll || e.target === treeEl) e.preventDefault(); });
+treeScroll.addEventListener("drop", async e => {
+  if (e.target !== treeScroll && e.target !== treeEl) return;
+  e.preventDefault();
+  const dragId = e.dataTransfer.getData("text/plain");
+  if (dragId && notes.has(dragId)) await moveUnder(dragId, null);
+});
+
+/* ================= init ================= */
+async function createWelcome() {
+  const root = {
+    id: uid(), parentId: null, title: "Welkom bij 4projects Notes",
+    content: "<h2>Welkom! 👋</h2><p>Dit is een standalone notitie-app, zoals Trilium maar in één HTML5-bestand.</p><ul><li><strong>Boom</strong>: maak notities tot <strong>5 niveaus</strong> diep (rechtermuisknop op een notitie, of het + knopje)</li><li><strong>Slepen</strong>: versleep notities om ze te verplaatsen of te sorteren</li><li><strong>Editor</strong>: vet, koppen, lijsten, code, tabellen, links — alles via de werkbalk</li><li><strong>Labels</strong>: voeg labels toe onder de titel en filter erop in de zijbalk</li><li><strong>Bijlagen</strong>: voeg bestanden toe via de 📎-knop; ze worden in IndexedDB opgeslagen en mee-geëxporteerd in JSON</li><li><strong>Prullenbak</strong>: verwijderde notities gaan eerst naar de prullenbak (knop onderin de zijbalk) — herstellen of definitief wissen</li><li><strong>Thema</strong>: wissel dark/light met de 🌙-knop</li><li><strong>Zoeken</strong>: Ctrl+F doorzoekt titels én inhoud</li><li><strong>Export</strong>: alles als JSON (backup/importeerbaar) of Markdown; per notitie als .md</li></ul><p>Alles wordt automatisch opgeslagen in IndexedDB — lokaal in je browser.</p>",
+    labels: ["welkom"], order: 1, createdAt: Date.now(), updatedAt: Date.now()
+  };
+  const sub = {
+    id: uid(), parentId: root.id, title: "Voorbeeld subnotitie",
+    content: "<p>Subnotities kunnen tot <strong>5 niveaus</strong> diep. Probeer het contextmenu (rechtermuisklik) voor meer opties.</p><blockquote>Tip: Alt+N maakt snel een subnotitie onder de huidige.</blockquote>",
+    labels: [], order: 1, createdAt: Date.now(), updatedAt: Date.now()
+  };
+  notes.set(root.id, root); notes.set(sub.id, sub);
+  await dbPut(root); await dbPut(sub);
+  expanded.add(root.id); persistExpanded();
+}
+
+async function init() {
+  // thema direct zetten (voorkomt flits)
+  const theme = localStorage.getItem("4projects.theme") || "dark";
+  document.documentElement.dataset.theme = theme;
+  $("btnTheme").textContent = theme === "light" ? "☀️" : "🌙";
+  try { await openDB(); }
+  catch (e) {
+    document.body.innerHTML = "<p style='padding:40px'>Kan IndexedDB niet openen: " + esc(String(e && e.message || e)) + "</p>";
+    return;
+  }
+  const arr = await dbAll();
+  arr.forEach(n => notes.set(n.id, n));
+  (await dbAllA()).forEach(a => attachments.set(a.id, a));
+  if (!notes.size) await createWelcome();
+  renderLabelBar(); renderTree(); renderTrashCount();
+  const last = localStorage.getItem("4projects.last");
+  const first = childrenOf(null).find(x => !x.trashed);
+  if (last && notes.has(last) && !isInTrash(last)) selectNote(last);
+  else if (first) selectNote(first.id);
+  else showEmpty();
+}
+init();
+
+/* ---- PWA: service worker registreren (alleen via http/https) ---- */
+if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
+  navigator.serviceWorker.register("sw.js", { scope: "./" }).catch(() => {});
+}
+</script>
+</body>
+</html>
